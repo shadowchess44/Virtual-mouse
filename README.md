@@ -232,9 +232,13 @@ Geliştirici bayrakları (hareket örneklerini kaydetmek ve doğruluğu ölçmek
 
 ## Konuşmayı yazıya çevirme (STT)
 
-`stt.py` modülü hazırdır: `faster-whisper` ile yazıya çevirir, `sounddevice` ile mikrofonu dinler, yazıyı `type_fn` ile imlecin bulunduğu yere yazar. Ayarı kapatıp açmak için `toggle()` vardır; `full_mode` açıkken uygulama sürekli dinler.
+Konuşmanı yazıya çevirip imlecin bulunduğu yere yazar.
 
-**Durum:** modül henüz ana programa bağlı değil. Bağlanana kadar çarktaki "mikrofon aç/kapa" seçeneği "STT yok" der. `faster-whisper` ve `sounddevice` kurulu değilse uygulamanın geri kalanı normal çalışır.
+- **Aç / kapa:** L işareti yap (başparmak ve işaret parmağı açık, orta, yüzük ve serçe kapalı). İşaret kaydı başlatır; aynı işareti tekrar yapınca kayıt durur, yazıya çevrilir ve yazılır.
+- **Sürekli dinleme:** `--full` ile başlatırsan uygulama dinlemeyi bırakmaz; işaret yalnızca kaydı açıp kapatır.
+- **Gereken:** `faster-whisper` ve `sounddevice`. Kurulu değilse konuşma özelliği sessizce kapalı kalır, uygulamanın geri kalanı normal çalışır.
+- **İlk kullanım:** model ilk seferde indirilir, bu yüzden ilk çeviri biraz yavaş olur.
+- **Durum:** önizlemede "STT: dinliyorum...", "STT: yaziyorum...", "STT: bitti" gibi yazılar görünür.
 
 ---
 
@@ -302,8 +306,8 @@ MIT. Ayrıntı için `LICENSE` dosyasına bak.
 - [x] Tek el hareketleri, iki elle pencere boyutlandırma
 - [x] İkinci el (mavi), üç çark ve tuş katmanı
 - [x] Çarkın önizlemede çizilmesi ve çimdikle seçim
-- [ ] Konuşmayı yazıya çevirmenin ana programa bağlanması (el işaretiyle aç/kapa, `full_mode`)
-- [ ] Önizlemedeki durum metinlerinin tamamen Türkçeleştirilmesi
+- [x] Konuşmayı yazıya çevirme: L işaretiyle aç/kapa ve `--full` modu
+- [x] Önizlemedeki durum metinlerinin Türkçeleştirilmesi
 - [ ] Linux'ta gerçek masaüstünde denenmesi
 
 Katkı ve hata bildirimi için `CONTRIBUTING.md` dosyasına bak.
