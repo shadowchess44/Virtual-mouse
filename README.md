@@ -244,6 +244,29 @@ instead of pretending to work.
 `control_linux.py` holds the X11 control layer; its unit tests use a fake X11
 and run anywhere (`python -m unittest tests.test_linux`).
 
+If `XDG_SESSION_TYPE=wayland` (pure Wayland), the app exits with:
+`Wayland desteklenmiyor, X11 oturumu gerekli`.
+
+## 🎙️ Speech-to-text (STT)
+
+Virtual Mouse can turn speech into typed text at the cursor.
+
+1. Install the optional packages:
+   `pip install faster-whisper sounddevice`
+2. (First use) the Whisper model is downloaded automatically. Default model is
+   `base` (~150 MB). Use `--stt-model small` (or tiny/medium) to change.
+3. Trigger: make an **L-shape** with one hand — thumb and index finger open,
+   middle/ring/pinky closed. The same gesture toggles recording on/off.
+4. When recording stops, the audio is transcribed and typed at the cursor.
+   The preview window shows `typing...` while it types.
+
+Full mode (continuous listening):
+`python virtual_mouse.py --full`
+In full mode the app keeps listening; the L-shape gesture only flips recording.
+
+Error messages are shown when the microphone is missing, faster-whisper is not
+installed, or the model cannot be downloaded.
+
 ## 📁 Files
 
 | File | Purpose |

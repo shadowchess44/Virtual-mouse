@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 # Install Virtual Mouse on Linux (X11). Run from the app folder.
+# Optional: --stt  install speech-to-text extras (faster-whisper, sounddevice)
 set -euo pipefail
+
+STT=0
+for arg in "$@"; do
+    case "$arg" in
+        --stt) STT=1 ;;
+    esac
+done
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$HERE/.venv"
@@ -56,6 +64,12 @@ if [ "$need_download" = "1" ]; then
         exit 1
     fi
     mv "$tmp" "$MODEL"
+fi
+
+if [ "$STT" = "1" ]; then
+    echo "Installing STT extras (faster-whisper, sounddevice)..."
+    pip install faster-whisper sounddevice
+    echo "STT model will be downloaded on first use (default: base, ~150 MB)."
 fi
 
 echo
