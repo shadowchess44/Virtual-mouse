@@ -34,8 +34,8 @@ SLOTS = 10          # her çarkta kaç seçenek var
 RING_GAP = 0.055    # başparmak ucu ile parmak ucu arası "değdi" sayılan mesafe
 PINCH_GAP = 0.045   # çimdik sayılan mesafe
 SELECT_SPAN = 120.0 # seçim yayı: eli açılış yönünden sağa/sola toplam bu kadar derece çevirmek yeter
-SELECT_SMOOTH = 0.55  # açı yumuşatma (1 = hiç yumuşatma, 0 = hiç tepki yok)
-SELECT_HYST = 0.62    # seçenek değişmesi için geçilmesi gereken oran (titremeyi önler)
+SELECT_SMOOTH = 0.78  # açı yumuşatma (1 = hiç yumuşatma, 0 = hiç tepki yok)
+SELECT_HYST = 0.50    # seçenek değişmesi için geçilmesi gereken oran (titremeyi önler)
 
 # Hangi parmak çifti hangi çarkı açar.
 RING_BY_FINGER = {

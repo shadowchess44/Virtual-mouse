@@ -24,7 +24,7 @@ except ImportError:       # pragma: no cover
 
 __all__ = ["WheelUi", "ascii_tr", "point", "WHEEL_TITLE"]
 
-WHEEL_TITLE = "Virtual Mouse - Cark (cimdik: sec)"
+WHEEL_TITLE = "Virtual Mouse - Cark"
 
 # cv2.putText Türkçe harfleri çizemez: etiketler ASCII'ye çevrilir.
 _TR_MAP = str.maketrans({
@@ -36,6 +36,18 @@ _TR_MAP = str.maketrans({
     "ü": "u", "Ü": "U",
     "â": "a", "î": "i", "û": "u",
 })
+
+# Her çarkın kendi vurgu rengi (BGR).
+_ACCENTS = {
+    "keys": (128, 176, 156),       # yesil
+    "text": (220, 168, 111),       # mavi
+    "desktop": (88, 164, 224),     # turuncu
+}
+
+_BG = (24, 22, 20)
+_CARD = (46, 44, 42)
+_DIM = (150, 150, 150)
+_TEXT = (240, 240, 240)
 
 
 def ascii_tr(text):
@@ -106,36 +118,21 @@ class WheelUi:
             return text
         return f"{text} olmadı" if text else "olmadı"
 
-    def _draw_wheel(self, img, cx, cy, r, text_scale):
-        cv2.circle(img, (cx, cy), r + int(r * 0.45), (32, 34, 38), -1)
-        cv2.circle(img, (cx, cy), r + int(r * 0.45), (110, 110, 110), 2)
-        options = self.state.options
-        for i, angle in enumerate(self.state.slot_angles()):
-            rad = math.radians(angle)
-            selected = i == self.state.index
-            px, py = int(cx + r * math.cos(rad)), int(cy - r * math.sin(rad))
-            cv2.circle(img, (px, py), 12 if selected else 7,
-                       (0, 255, 255) if selected else (110, 110, 110), -1)
-            label = ascii_tr(options[i][1]) if i < len(options) else ""
-            lx = int(cx + (r + int(r * 0.30)) * math.cos(rad))
-            ly = int(cy - (r + int(r * 0.30)) * math.sin(rad))
-            tw = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, text_scale, 1)[0][0]
-            cv2.putText(img, label, (lx - tw // 2, ly + 6), cv2.FONT_HERSHEY_SIMPLEX,
-                        text_scale, (0, 255, 255) if selected else (230, 230, 230),
-                        2 if selected else 1)
+    @staticmethod
+    def _round_rect(img, x1, y1, x2, y2, color, thick=-1, radius=14):
+        r = min(radius, (x2 - x1) // 2, (y2 - y1) // 2)
+        if thick == -1:
+            cv2.rectangle(img, (x1 + r, y1), (x2 - r, y2), color, -1)
+            cv2.rectangle(img, (x1, y1 + r), (x2, y2 - r), color, -1)
+            for cx, cy in ((x1 + r, y1 + r), (x2 - r, y1 + r), (x1 + r, y2 - r), (x2 - r, y2 - r)):
+                cv2.circle(img, (cx, cy), r, color, -1)
+        else:
+            cv2.rectangle(img, (x1 + r, y1), (x2 - r, y2), color, thick)
+            cv2.rectangle(img, (x1, y1 + r), (x2, y2 - r), color, thick)
+            for cx, cy in ((x1 + r, y1 + r), (x2 - r, y1 + r), (x1 + r, y2 - r), (x2 - r, y2 - r)):
+                cv2.circle(img, (cx, cy), r, color, thick)
 
-        name = ascii_tr(wheelmod.WHEELS[self.state.wheel]["name"])
-        tw = cv2.getTextSize(name, cv2.FONT_HERSHEY_SIMPLEX, text_scale * 1.3, 2)[0][0]
-        cv2.putText(img, name, (cx - tw // 2, cy + 8), cv2.FONT_HERSHEY_SIMPLEX,
-                    text_scale * 1.3, (0, 255, 255), 2)
-        option = self.state.selected
-        if option:
-            cur = ascii_tr(option[1])
-            tw = cv2.getTextSize(cur, cv2.FONT_HERSHEY_SIMPLEX, text_scale * 1.1, 2)[0][0]
-            cv2.putText(img, cur, (cx - tw // 2, cy + int(r * 0.55)), cv2.FONT_HERSHEY_SIMPLEX,
-                        text_scale * 1.1, (255, 255, 255), 2)
-
-    def render(self, size=460, text_scale=0.62):
+    def render(self, size=540, text_scale=1.2):
         """Çarkı kendi penceresi için ayrı bir resme çiz. Resim döndürür."""
         if cv2 is None or not self.state.open:
             return None
@@ -143,11 +140,65 @@ class WheelUi:
             import numpy as np
         except Exception:
             return None
-        img = np.zeros((size, size, 3), np.uint8)
-        img[:] = (20, 22, 26)
-        cx, cy = size // 2, int(size * 0.62)
-        r = int(size * 0.24)
-        self._draw_wheel(img, cx, cy, r, text_scale)
+        W, H = int(size), 300
+        img = np.empty((H, W, 3), np.uint8)
+        img[:] = _BG
+        accent = _ACCENTS.get(self.state.wheel, (128, 176, 156))
+        name = ascii_tr(wheelmod.WHEELS[self.state.wheel]["name"])
+        options = self.state.options
+        index = self.state.index
+
+        # ust baslik + ipucu
+        cv2.putText(img, name, (34, 48), cv2.FONT_HERSHEY_SIMPLEX, 1.0, accent, 2)
+        hint = "cimdik = sec"
+        hw = cv2.getTextSize(hint, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)[0][0]
+        cv2.putText(img, hint, (W - 34 - hw, 44), cv2.FONT_HERSHEY_SIMPLEX, 0.55, _DIM, 1)
+        cv2.line(img, (30, 62), (W - 30, 62), (70, 70, 70), 1)
+
+        # secili secenek karti
+        x1, y1, x2, y2 = 46, 82, W - 46, 186
+        self._round_rect(img, x1, y1, x2, y2, _CARD, -1, 18)
+        self._round_rect(img, x1, y1, x2, y2, accent, 2, 18)
+        label = ascii_tr(options[index][1])
+        scale = text_scale
+        max_w = (x2 - x1) - 110
+        while scale > 0.6 and cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, scale, 3)[0][0] > max_w:
+            scale -= 0.08
+        tw, th = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, scale, 3)[0]
+        cv2.putText(img, label, ((x1 + x2 - tw) // 2, (y1 + y2 + th) // 2 - 2),
+                    cv2.FONT_HERSHEY_SIMPLEX, scale, _TEXT, 3)
+        if index > 0:
+            cv2.putText(img, "<", (x1 + 22, (y1 + y2) // 2 + 14), cv2.FONT_HERSHEY_SIMPLEX, 1.1, _DIM, 2)
+        if index < wheelmod.SLOTS - 1:
+            cv2.putText(img, ">", (x2 - 42, (y1 + y2) // 2 + 14), cv2.FONT_HERSHEY_SIMPLEX, 1.1, _DIM, 2)
+
+        # komsu secenekler (kartin altinda, ayri yerlerde: ust uste binmez)
+        if index > 0:
+            prev = "< " + ascii_tr(options[index - 1][1])
+            cv2.putText(img, prev, (x1, 222), cv2.FONT_HERSHEY_SIMPLEX, 0.6, _DIM, 1)
+        if index < wheelmod.SLOTS - 1:
+            nxt = ascii_tr(options[index + 1][1]) + " >"
+            nw = cv2.getTextSize(nxt, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)[0][0]
+            cv2.putText(img, nxt, (x2 - nw, 222), cv2.FONT_HERSHEY_SIMPLEX, 0.6, _DIM, 1)
+
+        # nokta gostergesi
+        gap = 26
+        start_x = W // 2 - (wheelmod.SLOTS - 1) * gap // 2
+        for i in range(wheelmod.SLOTS):
+            px = start_x + i * gap
+            if i == index:
+                cv2.circle(img, (px, 248), 6, accent, -1)
+            else:
+                cv2.circle(img, (px, 248), 4, (95, 95, 95), -1)
+
+        # egim cubugu: elin açılış yönünden ne kadar sağa/sola döndüğünü gösterir
+        bx1, bx2, by = 80, W - 80, 276
+        cv2.line(img, (bx1, by), (bx2, by), (75, 75, 75), 4)
+        cv2.line(img, ((bx1 + bx2) // 2, by - 6), ((bx1 + bx2) // 2, by + 6), (120, 120, 120), 2)
+        half = (bx2 - bx1) / 2.0
+        rel = max(-1.0, min(1.0, self.state._rel / (wheelmod.SELECT_SPAN / 2.0)))
+        ix = int((bx1 + bx2) / 2 - rel * half)
+        cv2.circle(img, (ix, by), 8, accent, -1)
         return img
 
     def show_window(self):
@@ -163,7 +214,7 @@ class WheelUi:
         try:
             if not self._window_shown:
                 cv2.namedWindow(WHEEL_TITLE, cv2.WINDOW_NORMAL)
-                cv2.resizeWindow(WHEEL_TITLE, 460, 460)
+                cv2.resizeWindow(WHEEL_TITLE, 540, 300)
                 cv2.setWindowProperty(WHEEL_TITLE, cv2.WND_PROP_TOPMOST, 1)
                 self._window_shown = True
             cv2.imshow(WHEEL_TITLE, img)
@@ -181,12 +232,16 @@ class WheelUi:
         self._window_shown = False
 
     def draw(self, frame, lm, w, h, text_scale=0.55):
-        """Açık çarkı önizleme karesine küçük çiz. lm: ikinci elin noktaları."""
+        """Açık çarkı önizlemenin köşesinde küçük bir rozet olarak göster."""
         if cv2 is None or not self.state.open or lm is None:
             return False
-        mx, my = point(lm, wheelmod.MIDDLE_MCP)
-        r = self.radius
-        cx = max(r + 10, min(w - r - 10, int(mx * w)))
-        cy = max(r + 10, min(h - r - 10, int(my * h)))
-        self._draw_wheel(frame, cx, cy, r, text_scale)
+        accent = _ACCENTS.get(self.state.wheel, (128, 176, 156))
+        text = ascii_tr(self.label())
+        tw, th = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, text_scale, 1)[0]
+        x1, y1 = 12, h - th - 28
+        x2, y2 = x1 + tw + 24, h - 10
+        self._round_rect(frame, x1, y1, x2, y2, _BG, -1, 8)
+        self._round_rect(frame, x1, y1, x2, y2, accent, 1, 8)
+        cv2.putText(frame, text, (x1 + 12, y2 - 9), cv2.FONT_HERSHEY_SIMPLEX,
+                    text_scale, accent, 1)
         return True

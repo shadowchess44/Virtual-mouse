@@ -55,8 +55,9 @@ class STTController:
     """
 
     def __init__(self, model_name="base", full_mode=False, type_fn=None,
-                 status_fn=None):
+                 status_fn=None, language="tr"):
         self.model_name = model_name
+        self.language = language      # "tr": Arapca/Yunanca gibi yanlis dil tahminlerini engeller
         self.full_mode = bool(full_mode)
         self.type_fn = type_fn
         self.status_fn = status_fn
@@ -175,8 +176,33 @@ class STTController:
             if self._model is None:
                 from faster_whisper import WhisperModel
                 self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
-        segments, _info = self._model.transcribe(audio, language=None)
-        return " ".join(s.text for s in segments).strip()
+        opts = dict(
+            language=self.language or None,      # sabit dil: yanlis dilde sacmalamasin
+            beam_size=1,                         # daha hizli
+            vad_filter=True,                     # sessizligi atla: bos sesde uydurma metin cikmasin
+            condition_on_previous_text=False,
+            no_speech_threshold=0.6,
+            log_prob_threshold=-1.0,
+            temperature=0.0,
+            without_timestamps=True,
+        )
+        try:
+            segments, _info = self._model.transcribe(audio, **opts)
+        except TypeError:                        # eski faster-whisper bu parametreleri bilmiyorsa
+            opts.pop("vad_filter", None)
+            opts.pop("without_timestamps", None)
+            segments, _info = self._model.transcribe(audio, **opts)
+        parts = []
+        for seg in segments:
+            # guveni dusuk ya da buyuk ihtimalle sessizlik olan parcalari at
+            if getattr(seg, "no_speech_prob", 0.0) > 0.65:
+                continue
+            if getattr(seg, "avg_logprob", 0.0) < -1.0:
+                continue
+            piece = (seg.text or "").strip()
+            if piece:
+                parts.append(piece)
+        return " ".join(parts).strip()
 
     def is_stt_gesture(self, features):
         try:
