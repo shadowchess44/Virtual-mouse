@@ -107,8 +107,6 @@ DRAG_START = 0.07           # a held pinch must move the palm this far (fraction
                             # drag; less = a click in place. Your pinches drift up to ~0.04, drags move 0.16+
 DRAG_CATCHUP_S = 0.25       # after a drag starts, the window catches up with your hand over this time
 TAP_MAX_S = 0.45            # pinch shorter than this = click; longer = press and hold
-TWO_HAND_AFTER_S = 0.20     # look for a second hand (resize) only once a pinch lasts this long: quick
-                            # pinches keep the fast one-hand detector
 DRAG_MOVE_MIN_S = 0.15      # a pinch must last this long before moving it can drag (quick taps never drag)
 DOUBLE_TAP_PX = 90          # two pinch clicks within Windows' double-click time and this close on screen
                             # land on the same pixel, so Windows sees a real double click (your hand drifted
@@ -967,8 +965,7 @@ def run(camera, fit_hand=False):
     """fit_hand: start with fitting the pinch to this hand."""
     ctypes.windll.shcore.SetProcessDpiAwareness(2)  # real pixel coordinates on scaled displays
     cam, camera = open_camera(camera)
-    detect_one = Detector(1)   # fast: used most of the time
-    detect_two = Detector(2)   # slower: only while pinching, to find a second hand for zoom
+    detect = Detector(2)       # iki el birlikte: kontrol eden el ve ikinci el (cark / boyutlandirma)
 
     cv2.namedWindow(PREVIEW_TITLE, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(PREVIEW_TITLE, 400, 300)
@@ -1129,10 +1126,7 @@ def run(camera, fit_hand=False):
             if own_hwnd:
                 set_window_icon(own_hwnd)
 
-        # two-hand detection (slower) only while pinching without the mouse button held:
-        # a drag can't turn into a two-hand resize, so dragging gets the faster one-hand detector
-        dragging = pinch is not None and pinch["down"]
-        detect = detect_two if pinch is not None and not dragging and now - pinch["t"] > TWO_HAND_AFTER_S else detect_one
+        # both hands are detected every frame, so the second hand is always seen
         hands = [] if paused else detect(frame)
         zooming = False
         other_hand = None
