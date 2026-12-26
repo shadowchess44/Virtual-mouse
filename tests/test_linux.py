@@ -102,6 +102,7 @@ class TestController(unittest.TestCase):
 
     def test_move_relative_uses_current_position(self):
         self.ctrl.move_relative(10, -5)
+        # first a MotionNotify at the original position? No: move_relative computes new pos then moves
         self.assertEqual(self.xtest.calls[-1], (self.X.MotionNotify, 0, {"x": 110, "y": 195}))
 
     def test_click_presses_and_releases(self):
@@ -166,6 +167,7 @@ class TestController(unittest.TestCase):
         injected = cl.X11Mouse(display=self.display, xtest=self.xtest, X=self.X)
         cl.set_default_controller(injected)
         self.assertIs(cl._default["ctrl"], injected)
+        # restore
         cl.set_default_controller(None)
 
 
