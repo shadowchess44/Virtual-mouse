@@ -48,6 +48,8 @@ import win32gui
 from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python import vision
 
+import wheel_ui      # ikinci elin carki: cizim + secim (wheel.py ve keys.py ile calisir)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(HERE, "hand_landmarker.task")
 PREVIEW_TITLE = "Virtual Mouse (P pause, C camera, Q quit)"
@@ -1082,6 +1084,7 @@ def run(camera, fit_hand=False):
         return key in (ord("q"), 27) or cv2.getWindowProperty(PREVIEW_TITLE, cv2.WND_PROP_VISIBLE) < 1
 
     print(__doc__)
+    wheel = wheel_ui.WheelUi()      # ikinci elin carki (basparmak + orta/yuzuk/serce)
     if fit_hand:
         start_setup()
     while True:
@@ -1124,6 +1127,9 @@ def run(camera, fit_hand=False):
         detect = detect_two if pinch is not None and not dragging and now - pinch["t"] > TWO_HAND_AFTER_S else detect_one
         hands = [] if paused else detect(frame)
         zooming = False
+        other_hand = None
+        if not hands:
+            wheel.step(None)        # el gitti: cark birkac kare sonra kapanir
 
         if setup:       # nothing is controlled meanwhile: the mouse is yours
             lines = setup.step(now, hands[0] if hands else None, w / h)
@@ -1149,10 +1155,16 @@ def run(camera, fit_hand=False):
                 hands.sort(key=lambda hw: math.dist(palm_center(hw[0]), prev_center))
             lm, wl = hands[0]
             other = hands[1] if len(hands) > 1 else None
+            other_hand = other[0] if other else None
+            wheel_work = wheel.step(other_hand)          # carki acar, secimi uygular
+            if wheel_work:
+                status = wheel.run_work(wheel_work)
+            elif wheel.open:
+                status = "CARK " + wheel.label()
             center = palm_center(lm)
             prev_center = center
 
-            for hand, color in ((lm, (0, 255, 120)), (other[0] if other else None, (255, 180, 0))):
+            for hand, color in ((lm, (0, 255, 120)), (other_hand, (255, 60, 0))):
                 if hand:
                     for a, b in CONNECTIONS:
                         cv2.line(frame, (int(hand[a].x * w), int(hand[a].y * h)),
@@ -1449,6 +1461,8 @@ def run(camera, fit_hand=False):
         # area of the camera image that maps to your screen
         cv2.rectangle(frame, (int(BOX_X[0] * w), int(BOX_Y[0] * h)), (int(BOX_X[1] * w), int(BOX_Y[1] * h)),
                       (120, 120, 120), 1)
+        if other_hand is not None:
+            wheel.draw(frame, other_hand, w, h)          # ikinci elin carki (Turkce etiketler ASCII)
         cv2.putText(frame, status, (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
         cv2.putText(frame, f"{fps:.0f} fps", (w - 110, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (200, 200, 200), 2)
         cv2.imshow(PREVIEW_TITLE, frame)
