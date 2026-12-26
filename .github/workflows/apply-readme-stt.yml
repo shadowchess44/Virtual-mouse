@@ -1,0 +1,27 @@
+name: Apply README STT update
+
+on:
+  push:
+    paths:
+      - ".github/scripts/apply_readme_stt.py"
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python .github/scripts/apply_readme_stt.py
+      - name: Commit
+        run: |
+          git config user.name "Freebuff bot"
+          git config user.email "bot@freebuff.site"
+          git add README.md
+          if git diff --cached --quiet; then echo "degisiklik yok"; exit 0; fi
+          git commit -m "README: STT bolumu guncellendi"
+          git push
