@@ -82,32 +82,39 @@ class WheelStateTests(unittest.TestCase):
                     self.assertTrue(option[1], "Türkçe ad boş olamaz")
                     self.assertIn(option[2][0], ("key", "hold", "combo", "action"))
 
+    def _settle(self, state, angle, times=25):
+        for _ in range(times):
+            state.update(angle)
+
     def test_open_update_pick(self):
         state = w.WheelState()
         self.assertFalse(state.open)
         self.assertTrue(state.open_wheel("keys"))
         self.assertTrue(state.open)
-        self.assertEqual(state.selected[0], "enter")
+        state.update(90)                       # açılış yönü: ortadaki seçenek
+        self.assertEqual(state.selected[0], "shift")
 
-        state.update(90)                       # tam yukarı: ilk seçenek
-        self.assertEqual(state.selected[0], "enter")
-
-        state.update(90 - 36)                  # bir adım saat yönünün tersi
-        self.assertEqual(state.selected[0], "backspace")
+        self._settle(state, 90 + 120 / 9)      # sola çevir: bir önceki seçenek
+        self.assertEqual(state.selected[0], "tab")
 
         action = state.pick()
-        self.assertEqual(action, ("key", "backspace"))
+        self.assertEqual(action, ("key", "tab"))
         self.assertFalse(state.open)
 
-    def test_wraps_around(self):
+    def test_small_turn_reaches_edges(self):
         state = w.WheelState()
         state.open_wheel("text")
-        state.update(90 - 36 * 9)
-        self.assertEqual(state.selected[0], "nexttab")
-        state.update(90 + 36)                  # bir adım öbür yöne de son seçenek
-        self.assertEqual(state.selected[0], "nexttab")
-        state.update(360 + 90)                 # 450 derece = 90 derece
+        state.update(90)
+        self._settle(state, 90 + 60)           # açılıştan sola 60 derece: ilk seçenek
         self.assertEqual(state.selected[0], "copy")
+        state.open_wheel("text")
+        state.close()
+        state.open_wheel("text")
+        state.update(90)
+        self._settle(state, 90 - 60)           # sağa 60 derece: son seçenek
+        self.assertEqual(state.selected[0], "nexttab")
+        # 360 derece dönmek gerekmez, 120 derecelik yay yeter
+        self.assertLessEqual(w.SELECT_SPAN, 150)
 
     def test_pick_without_open(self):
         self.assertIsNone(w.WheelState().pick())
@@ -123,9 +130,9 @@ class WheelStateTests(unittest.TestCase):
     def test_switch_wheel_resets(self):
         state = w.WheelState()
         state.open_wheel("keys")
-        state.update(90 - 72)
+        state.update(90)
         self.assertTrue(state.open_wheel("desktop"))
-        self.assertEqual(state.index, 0)
+        self.assertEqual(state.index, w.SLOTS // 2)
 
     def test_unknown_wheel_ignored(self):
         state = w.WheelState()
@@ -136,17 +143,16 @@ class WheelStateTests(unittest.TestCase):
         state = w.WheelState()
         angles = state.slot_angles()
         self.assertEqual(len(angles), w.SLOTS)
-        self.assertAlmostEqual(angles[0], 90.0)
-        self.assertAlmostEqual(angles[1], 54.0)
-        self.assertTrue(math.isclose(angles[-1], (90.0 - 36.0 * 9) % 360.0))
+        self.assertAlmostEqual(angles[0], 180.0)      # ilk seçenek solda
+        self.assertAlmostEqual(angles[-1], 0.0)       # son seçenek sağda
 
     def test_update_from_hand(self):
         state = w.WheelState()
         state.open_wheel("keys")
         state.update_from_hand(hand())
-        self.assertEqual(state.selected[0], "enter")
+        self.assertEqual(state.selected[0], "shift")
         state.update_from_hand(None)
-        self.assertEqual(state.selected[0], "enter")
+        self.assertEqual(state.selected[0], "shift")
 
 
 if __name__ == "__main__":

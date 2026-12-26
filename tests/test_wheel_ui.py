@@ -79,8 +79,8 @@ class StepTests(unittest.TestCase):
         self.assertIsNone(win.step(lm))
         self.assertTrue(win.open)
         self.assertEqual(win.state.wheel, "keys")
-        self.assertEqual(win.state.selected[0], "enter")
-        self.assertEqual(win.label(), "TUŞLAR: enter")
+        self.assertEqual(win.state.selected[0], "shift")
+        self.assertEqual(win.label(), "TUŞLAR: shift")
 
     def test_pinch_picks_and_closes(self):
         win = ui.WheelUi()
@@ -88,7 +88,7 @@ class StepTests(unittest.TestCase):
         pinch = hand({w.THUMB_TIP: (0.44, 0.365, 0.0)})       # başparmak + işaret
         self.assertTrue(w.pinching(pinch))
         work = win.step(pinch)
-        self.assertEqual(work[0], "key")
+        self.assertEqual(work, ("hold", "shift"))
         self.assertFalse(win.open)
 
     def test_hand_lost_closes_after_grace(self):

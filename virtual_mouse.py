@@ -63,7 +63,7 @@ FULL_MODE = False    # --full: konusma surekli dinlenir, el isareti sadece ac/ka
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(HERE, "hand_landmarker.task")
-PREVIEW_TITLE = "Virtual Mouse (P pause, C camera, Q quit)"
+PREVIEW_TITLE = "Virtual Mouse (P duraklat, C kamera, Q cikis)"
 CAMERA_FILE = os.path.join(HERE, "camera.txt")     # remembers the camera you chose with the C key
 HAND_FILE = os.path.join(HERE, "hand.json")        # pinch settings fitted to your hand (H key): two numbers
 
@@ -73,7 +73,7 @@ BOX_X = (0.20, 0.80)        # part of the camera image (palm centre) mapped to t
 BOX_Y = (0.27, 0.60)        # ... and to the screen height. From your recording: reaching up, your palm gets
                             # to ~0.22; below ~0.65 your hand starts leaving the camera view
 FILTER_MIN_CUTOFF = 1.0     # lower = steadier cursor when your hand is still
-FILTER_BETA = 0.02          # higher = less lag when you move fast
+FILTER_BETA = 0.06          # higher = less lag when you move fast
 # Pinch: thumb-index gap / hand size as SEEN IN THE PICTURE (2D). The model's 3D depth is a guess: your
 # touching fingers measured anywhere from 0.05 to 0.70 in 3D, but 0.03-0.20 in the picture.
 PINCH_ON = 0.25             # gap below this = fingers touch ...
@@ -114,7 +114,7 @@ DRAG_START = 0.07           # a held pinch must move the palm this far (fraction
                             # drag; less = a click in place. Your pinches drift up to ~0.04, drags move 0.16+
 DRAG_CATCHUP_S = 0.25       # after a drag starts, the window catches up with your hand over this time
 TAP_MAX_S = 0.45            # pinch shorter than this = click; longer = press and hold
-DRAG_MOVE_MIN_S = 0.15      # a pinch must last this long before moving it can drag (quick taps never drag)
+DRAG_MOVE_MIN_S = 0.10      # a pinch must last this long before moving it can drag (quick taps never drag)
 DOUBLE_TAP_PX = 90          # two pinch clicks within Windows' double-click time and this close on screen
                             # land on the same pixel, so Windows sees a real double click (your hand drifted
                             # 61-73 px between quick double pinches; separate clicks were 400+ px apart)
@@ -391,7 +391,7 @@ class HandSetup:
         if self.phase == "fit":
             return self._fit()
         if self.phase == "again":
-            return ["I couldn't see your pinches clearly", "More light helps. R = try again   S = skip"]
+            return ["Cimdiklerini net goremedim", "Isik yardimci olur. R = tekrar   S = atla"]
         if self.phase == "wait":
             if hand is None:
                 self.since = None
@@ -399,7 +399,7 @@ class HandSetup:
                 self.since = now
             elif now - self.since > 1.0:
                 self._go("open", now)
-            return ["Let's fit the pinch to your hand (20 s)", "Hold up an open hand      S = skip"]
+            return ["Cimdik ayari (20 sn)", "Acik elini tut      S = atla"]
         age = now - self.since
         if hand is not None:
             self.frames.append((now, hand[0], hand[1], aspect))
@@ -418,15 +418,15 @@ class HandSetup:
                 self._go("pinch" if self.phase == "open" else "fist", now)
             return ["", ""]
         if self.phase == "open":
-            return ["1 of 3: keep your hand open", "Move it around a little"]
+            return ["1/3: elini acik tut", "Biraz hareket ettir"]
         if self.phase == "fist":
-            return ["3 of 3: make a fist", "... and hold it"]
+            return ["3/3: yumruk yap", "... ve tut"]
         n = int(age / SETUP_CUE_S)
         if n == len(self.cues):
             self.cues.append(now)
         squeeze = age % SETUP_CUE_S < SETUP_CUE_S / 2
-        return [f"2 of 3: {'PINCH' if squeeze else 'open'}   ({n + 1} of {SETUP_CUES})",
-                "Tap thumb and index together" if squeeze else "Let go and wait"]
+        return [f"2/3: {'CIMDIK' if squeeze else 'ac'}   ({n + 1}/{SETUP_CUES})",
+                "Basp ve isaret ucunu degdir" if squeeze else "Birak ve bekle"]
 
     def score(self, on, bend):
         """(pinches caught, false ones) if these limits had been used."""
@@ -453,7 +453,7 @@ class HandSetup:
             for on in SETUP_ONS:
                 if (on, bend) not in self.tried:
                     self.score(on, bend)
-                    return ["Fitting to your hand...", ""]
+                    return ["Eline uyarlaniyor...", ""]
         best = None
         for bend in SETUP_BENDS:
             for k, on in enumerate(SETUP_ONS):
@@ -1017,6 +1017,7 @@ def run(camera, fit_hand=False):
     reader, reader2 = HandReader(), HandReader()
     fx, fy = OneEuro(), OneEuro()
     cursor = None                          # (x, y) ints on screen
+    hand_sx, hand_sy = 0.0, 0.0            # filtrelenmis el konumu (ekran pikseli), cimdikte de guncel
     prev_center = None                     # palm centre of the controlling hand, to keep following it
     raw, raw_since, stable = "none", 0.0, "none"
     click_armed = True
@@ -1144,9 +1145,9 @@ def run(camera, fit_hand=False):
                 if cursor is not None:
                     reset_hand()
                 view = np.zeros((CAM_H, CAM_W, 3), np.uint8)
-                for text, y in ((("Camera stopped - reconnecting..." if fid else "Starting the camera..."), 220),
-                                ("On a phone: tap its notification" if camera and not fid else "", 270),
-                                ("C = other camera   Q = quit", 320)):
+                for text, y in ((("Kamera durdu - yeniden baglaniyor..." if fid else "Kamera aciliyor..."), 220),
+                                ("Telefonda: bildirime dokun" if camera and not fid else "", 270),
+                                ("C = diger kamera   Q = cikis", 320)):
                     cv2.putText(view, text, (40, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 255), 2)
                 cv2.imshow(PREVIEW_TITLE, view)
             if keys():
@@ -1190,7 +1191,7 @@ def run(camera, fit_hand=False):
                             (0, 255, 255), 2)
             cv2.imshow(PREVIEW_TITLE, frame)
             if setup.result:
-                end_setup(setup.result, "All set! Your hand is the mouse now")
+                end_setup(setup.result, "Hazir! Elin artik fare")
             if keys():
                 break
             continue
@@ -1243,11 +1244,13 @@ def run(camera, fit_hand=False):
             if raw in CURSOR_POSES and resize is None:
                 tx, ty = to_screen(*center)
                 sx, sy = fx(tx, now), fy(ty, now)
-                if cursor is None or math.hypot(sx - cursor[0], sy - cursor[1]) >= DEADZONE_PX:
-                    cursor = (int(round(sx)), int(round(sy)))
-                cursor_hist.append((now, cursor))
-                while cursor_hist and now - cursor_hist[0][0] > 1.0:
-                    cursor_hist.popleft()
+                hand_sx, hand_sy = sx, sy
+                if raw != "pinch":
+                    if cursor is None or math.hypot(sx - cursor[0], sy - cursor[1]) >= DEADZONE_PX:
+                        cursor = (int(round(sx)), int(round(sy)))
+                    cursor_hist.append((now, cursor))
+                    while cursor_hist and now - cursor_hist[0][0] > 1.0:
+                        cursor_hist.popleft()
             elif cursor is None:
                 tx, ty = to_screen(*center)
                 cursor = (int(tx), int(ty))
@@ -1330,7 +1333,7 @@ def run(camera, fit_hand=False):
             if stable == "pinch" and not zooming and not pinch_was_zoom:
                 if pinch is None:
                     pinch = {"t": now, "c0": center, "start": (cx, cy), "at": anchor or (cx, cy), "down": False,
-                             "drag": False}
+                             "drag": False, "s0": (hand_sx, hand_sy), "pos": None}
                 age = now - pinch["t"]
                 moved = math.dist(center, pinch["c0"])          # palm movement, fraction of the image
                 start_drag = moved > DRAG_START
@@ -1344,16 +1347,14 @@ def run(camera, fit_hand=False):
                     pinch["from"], pinch["t_drag"] = (cx, cy), now
                     status = "Surukleniyor - birakmak icin parmaklari ac"
                 if pinch["drag"] and not reader.open_frames:   # fingers opening: stay, so it drops right here
-                    # follow the hand from where you pinched. The distance moved before the drag
-                    # began is caught up over DRAG_CATCHUP_S, so the window ends up under your hand
-                    # instead of trailing behind it (no jump at the start either)
-                    k = min((now - pinch["t_drag"]) / DRAG_CATCHUP_S, 1.0)
-                    ox = pinch["from"][0] + (pinch["start"][0] - pinch["from"][0]) * k
-                    oy = pinch["from"][1] + (pinch["start"][1] - pinch["from"][1]) * k
+                    # el nerede ise pencere/icerik oraya gider: elin filtrelenmis ekran konumunu
+                    # cimdigin basladigi ana gore uygula (1:1 takip, gecikme yok)
+                    sx0, sy0 = pinch["s0"]
                     dl, dt, sw, sh = desktop()
-                    px = min(max(pinch["at"][0] + cx - ox, dl), dl + sw - 1)
-                    py = min(max(pinch["at"][1] + cy - oy, dt), dt + sh - 1)
+                    px = min(max(pinch["at"][0] + hand_sx - sx0, dl), dl + sw - 1)
+                    py = min(max(pinch["at"][1] + hand_sy - sy0, dt), dt + sh - 1)
                     pinch["pos"] = (int(px), int(py))
+                    cursor = pinch["pos"]
                     safe(mouse_move, *pinch["pos"])
             if stable != "pinch":
                 if pinch is not None and pinch["down"]:
@@ -1521,7 +1522,8 @@ def run(camera, fit_hand=False):
             status = "STT: " + wheel_ui.ascii_tr(stt_msg[0])
             stt_msg[0] = ""
         if other_hand is not None:
-            wheel.draw(frame, other_hand, w, h)          # ikinci elin carki (Turkce etiketler ASCII)
+            wheel.draw(frame, other_hand, w, h)          # ikinci elin carki (kucuk onizleme)
+        wheel.show_window()                              # cark kendi ayri penceresinde
         cv2.putText(frame, status, (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
         cv2.putText(frame, f"{fps:.0f} fps", (w - 110, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (200, 200, 200), 2)
         cv2.imshow(PREVIEW_TITLE, frame)
