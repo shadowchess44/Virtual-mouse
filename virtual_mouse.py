@@ -49,6 +49,10 @@ from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python import vision
 
 import wheel_ui      # ikinci elin carki: cizim + secim (wheel.py ve keys.py ile calisir)
+import stt           # konusmayi yaziya cevirme (faster-whisper; kurulu degilse sessizce yok)
+import typewriter    # cevrilen yaziyi imlecin oldugu yere yazar
+
+FULL_MODE = False    # --full: konusma surekli dinlenir, el isareti sadece ac/kapa
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(HERE, "hand_landmarker.task")
@@ -145,11 +149,11 @@ CONNECTIONS = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (
                (18, 19), (19, 20), (0, 17)]
 
 CURSOR_POSES = {"open", "point", "pinch"}
-CLICK_POSES = {"three": ("left", True, "Double click"),
-               "rock": ("right", False, "Right click")}
-LABELS = {"open": "OPEN", "point": "POINT", "pinch": "PINCH", "peace": "SCROLL DOWN",
-          "three": "DOUBLE CLICK", "rock": "RIGHT CLICK", "fist": "FIST", "other": "...",
-          "thumb_up": "SCROLL UP", "thumb_down": "...", "pinky": "MAXIMIZE", "media": "MEDIA"}
+CLICK_POSES = {"three": ("left", True, "Cift tik"),
+               "rock": ("right", False, "Sag tik")}
+LABELS = {"open": "ACIK", "point": "ISARET", "pinch": "CIMDIK", "peace": "ASAGI KAYDIR",
+          "three": "CIFT TIK", "rock": "SAG TIK", "fist": "YUMRUK", "other": "...",
+          "thumb_up": "YUKARI KAYDIR", "thumb_down": "...", "pinky": "BUYUT", "media": "MEDYA"}
 SCROLL_POSES = {"thumb_up": 1, "peace": -1}   # thumbs up = scroll up, peace sign = scroll down
 # thumbs down is still recognised (so it never counts as a fist), but does nothing
 IGNORED_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
@@ -999,7 +1003,7 @@ def run(camera, fit_hand=False):
             at = last_click[1]
         safe(click, *at, "left")
         last_click = (t, tuple(at))
-        status = "Left click"
+        status = "Sol tik"
     last_thumb = 0.0                       # last time a thumbs up/down was seen
 
     def cursor_before(t, fallback):
@@ -1015,7 +1019,7 @@ def run(camera, fit_hand=False):
     paused = False
     setup = None                           # HandSetup while the pinch is being fitted to your hand
     started = got_frame = time.time()
-    status = "Show your hand"
+    status = "Elini goster"
     fid = 0
     fps_t, fps_n, fps = time.time(), 0, 0.0
 
@@ -1050,7 +1054,7 @@ def run(camera, fit_hand=False):
         save_camera(camera)
         if setup:
             setup.restart()
-        status = f"Camera {camera}" if camera != old else "No other camera found"
+        status = f"Kamera {camera}" if camera != old else "Baska kamera yok"
 
     def start_setup():
         nonlocal setup, paused
@@ -1080,11 +1084,15 @@ def run(camera, fit_hand=False):
             setup.restart()
         if key == ord("p") and not setup:
             paused = not paused
-            status = "PAUSED - press P" if paused else "Resumed"
+            status = "DURAKLATILDI - P bas" if paused else "Devam"
         return key in (ord("q"), 27) or cv2.getWindowProperty(PREVIEW_TITLE, cv2.WND_PROP_VISIBLE) < 1
 
     print(__doc__)
     wheel = wheel_ui.WheelUi()      # ikinci elin carki (basparmak + orta/yuzuk/serce)
+    stt_msg = [""]
+    stt_ctrl = stt.STTController(full_mode=FULL_MODE, type_fn=typewriter.type_text,
+                                 status_fn=lambda m: stt_msg.__setitem__(0, m))
+    stt_prev, stt_last = False, -9.0
     if fit_hand:
         start_setup()
     while True:
@@ -1130,6 +1138,7 @@ def run(camera, fit_hand=False):
         other_hand = None
         if not hands:
             wheel.step(None)        # el gitti: cark birkac kare sonra kapanir
+            stt_prev = False
 
         if setup:       # nothing is controlled meanwhile: the mouse is yours
             lines = setup.step(now, hands[0] if hands else None, w / h)
@@ -1173,6 +1182,15 @@ def run(camera, fit_hand=False):
             # --- pose, debounced ---
             feat = features(wl)
             pose = reader.read(wl, lm, now, w / h)
+            # L isareti (basparmak + isaret acik, digerleri kapali): konusmayi yaziya cevirmeyi ac/kapa
+            stt_now = (reader.state["index"] == "S" and reader.state["middle"] == "F"
+                       and reader.state["ring"] == "F" and reader.state["pinky"] == "F"
+                       and feat["thumb_reach"] > THUMB_OUT_ON and feat["thumb_straight"] > 140
+                       and feat["gap"] > THUMB_AWAY)
+            if stt_now and not stt_prev and now - stt_last > 1.5:
+                stt_last = now
+                stt_ctrl.toggle()
+            stt_prev = stt_now
             old_raw = raw
             if pose != raw:
                 raw, raw_since = pose, now
@@ -1221,14 +1239,14 @@ def run(camera, fit_hand=False):
                 if resize is None:
                     target = window_at(*(anchor or (cx, cy)), own_hwnd)
                     resize = {"hwnd": None, "scale": 1.0, "full": False}
-                    status = "Nothing to resize here"
+                    status = "Boyutlanacak pencere yok"
                     if target:
                         safe(restore_if_maximized, target)
                         try:
                             resize.update(hwnd=target, rect=win32gui.GetWindowRect(target),
                                           work=work_area(target), gap0=None)
                             gap_filter.reset()
-                            status = f"Resizing: {title_of(target)}"
+                            status = f"Boyutlaniyor: {title_of(target)}"
                         except Exception as e:
                             print(f"  (skipped: {e})")
                 if other is not None and resize["hwnd"]:
@@ -1244,11 +1262,11 @@ def run(camera, fit_hand=False):
                          win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
                     resize["scale"], resize["full"] = scale, full
                     if scale < MINIMIZE_SCALE:
-                        status = "Release to MINIMIZE"
+                        status = "Birak: KUCULT"
                     elif full:
-                        status = "Release to MAXIMIZE"
+                        status = "Birak: BUYUT"
                     else:
-                        status = f"Resizing {scale * 100:.0f}%"
+                        status = f"Boyut %{scale * 100:.0f}"
             elif resize is not None:
                 # gesture ended: finish the resize
                 hwnd = resize["hwnd"]
@@ -1257,15 +1275,15 @@ def run(camera, fit_hand=False):
                     safe(win32gui.SetWindowPos, hwnd, None, l, t, r - l, b - t,
                          win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
                     safe(win32gui.ShowWindow, hwnd, win32con.SW_MINIMIZE)
-                    status = f"Minimized: {title_of(hwnd)}"
+                    status = f"Kucultuldu: {title_of(hwnd)}"
                 elif hwnd and resize["full"]:
                     l, t, r, b = resize["rect"]
                     safe(win32gui.SetWindowPos, hwnd, None, l, t, r - l, b - t,
                          win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
                     safe(win32gui.ShowWindow, hwnd, win32con.SW_MAXIMIZE)
-                    status = f"Maximized: {title_of(hwnd)}"
+                    status = f"Buyutuldu: {title_of(hwnd)}"
                 elif hwnd:
-                    status = f"Resized to {resize['scale'] * 100:.0f}%"
+                    status = f"Boyut %{resize['scale'] * 100:.0f} yapildi"
                 resize = None
 
             # --- pinch and hold = press the left button where you pinched. The cursor stays put
@@ -1282,11 +1300,11 @@ def run(camera, fit_hand=False):
                         age > TAP_MAX_S or (start_drag and age > DRAG_MOVE_MIN_S)):
                     safe(mouse_down, *pinch["at"])
                     pinch["down"] = True
-                    status = "Holding - move to drag, open fingers to let go"
+                    status = "Basili - surukle, birakmak icin parmaklari ac"
                 if pinch["down"] and not pinch["drag"] and start_drag:
                     pinch["drag"] = True
                     pinch["from"], pinch["t_drag"] = (cx, cy), now
-                    status = "Dragging - open fingers to drop"
+                    status = "Surukleniyor - birakmak icin parmaklari ac"
                 if pinch["drag"] and not reader.open_frames:   # fingers opening: stay, so it drops right here
                     # follow the hand from where you pinched. The distance moved before the drag
                     # began is caught up over DRAG_CATCHUP_S, so the window ends up under your hand
@@ -1302,7 +1320,7 @@ def run(camera, fit_hand=False):
             if stable != "pinch":
                 if pinch is not None and pinch["down"]:
                     safe(mouse_up)
-                    status = "Released" if pinch["drag"] else "Left click"
+                    status = "Birakildi" if pinch["drag"] else "Sol tik"
                 elif pinch is not None and not pinch_was_zoom and raw != "fist" \
                         and feat["index_reach"] > PINCH_REACH and feat["index"] > PINCH_INDEX_MIN:
                     # opened again quickly: a click, where you pinched. Not if the hand is closing
@@ -1320,9 +1338,9 @@ def run(camera, fit_hand=False):
                 target = window_at(cx, cy, own_hwnd)
                 if target:
                     safe(win32gui.ShowWindow, target, win32con.SW_MAXIMIZE)
-                    status = f"Maximized: {title_of(target)}"
+                    status = f"Buyutuldu: {title_of(target)}"
                 else:
-                    status = "Nothing to maximize here"
+                    status = "Buyutulecek pencere yok"
                 click_armed = False
             if stable in ("open", "point", "fist", "pinch", "peace", "thumb_up", "thumb_down"):
                 click_armed = True     # any clear other gesture re-arms the one-shot finger shapes
@@ -1334,12 +1352,12 @@ def run(camera, fit_hand=False):
             elif stable == "media":
                 if media is None:
                     media = {"t": now, "c0": center, "ref": center[1], "used": False, "vol": False}
-                    status = "Media: up/down = volume, left/right = track, let go = play/pause"
+                    status = "Medya: yukari/asagi ses, sag/sol parca, birak: oynat/duraklat"
                 dx, dy = center[0] - media["c0"][0], center[1] - media["c0"][1]
                 if not media["used"] and abs(dx) > MEDIA_TRACK_DIST and abs(dx) > 1.5 * abs(dy) and not media["vol"]:
                     safe(media_key, VK_MEDIA_NEXT if dx > 0 else VK_MEDIA_PREV)
                     media["used"] = True
-                    status = "Next track" if dx > 0 else "Previous track"
+                    status = "Sonraki parca" if dx > 0 else "Onceki parca"
                 elif not media["used"]:
                     move = media["ref"] - center[1]                    # > 0 = hand went up
                     need = MEDIA_VOL_STEP if media["vol"] else MEDIA_DEADZONE
@@ -1348,13 +1366,13 @@ def run(camera, fit_hand=False):
                         safe(media_key, VK_VOLUME_UP if up else VK_VOLUME_DOWN)
                         media["ref"] -= need if up else -need
                         media["vol"] = True
-                        status = "Volume up" if up else "Volume down"
+                        status = "Ses artti" if up else "Ses azaldi"
                         move, need = media["ref"] - center[1], MEDIA_VOL_STEP
             elif media is not None:
                 # sign ended: if it was held still (no volume / track change), it was play / pause
                 if not media["used"] and not media["vol"] and now - media["t"] >= MEDIA_HOLD_S:
                     safe(media_key, VK_MEDIA_PLAY_PAUSE)
-                    status = "Play / pause"
+                    status = "Oynat / duraklat"
                 media = None
                 click_armed = False    # tucking the thumb in after it (= rock sign) is not a right click
 
@@ -1370,7 +1388,7 @@ def run(camera, fit_hand=False):
                     dy = peace_hist[-1][2] - peace_hist[0][2]
                     if abs(dx) > SWIPE_MIN_DIST and abs(dx) > 1.5 * abs(dy):
                         safe(back_forward, dx > 0)
-                        status = "Forward" if dx > 0 else "Back"
+                        status = "Ileri" if dx > 0 else "Geri"
                         last_swipe, peace_swiped = now, True
                         peace_hist.clear()
             else:
@@ -1387,7 +1405,7 @@ def run(camera, fit_hand=False):
                     step = int(scroll_acc)
                     safe(scroll, step)
                     scroll_acc -= step
-                status = "Scrolling up" if stable == "thumb_up" else "Scrolling down"
+                status = "Yukari kaydiriyor" if stable == "thumb_up" else "Asagi kaydiriyor"
             else:
                 scroll_acc = 0.0
             last_frame = now
@@ -1404,14 +1422,14 @@ def run(camera, fit_hand=False):
                     fist_since, fist_done = now, False
                 if not fist_done:
                     left = FIST_HOLD_S - (now - fist_since)
-                    status = f"Fist... {max(left, 0):.1f}s"
+                    status = f"Yumruk... {max(left, 0):.1f}s"
                     if left <= 0:
                         target = window_at(cx, cy, own_hwnd)
                         if target:
                             safe(win32gui.ShowWindow, target, win32con.SW_MINIMIZE)
-                            status = f"Minimized: {title_of(target)}"
+                            status = f"Kucultuldu: {title_of(target)}"
                         else:
-                            status = "Nothing to minimize here"
+                            status = "Kucultulecek pencere yok"
                         fist_done = True
             else:
                 fist_since = None
@@ -1430,7 +1448,7 @@ def run(camera, fit_hand=False):
                         target = window_at(history[0][3], history[0][4], own_hwnd)  # where the swipe began
                         if target:
                             safe(win32gui.ShowWindow, target, win32con.SW_MAXIMIZE)
-                            status = f"Maximized: {title_of(target)}"
+                            status = f"Buyutuldu: {title_of(target)}"
                         last_swipe = now
                         history.clear()
             else:
@@ -1444,23 +1462,26 @@ def run(camera, fit_hand=False):
                 elif raw in CURSOR_POSES:
                     set_cursor(cx, cy)
 
-            label = "RESIZE" if zooming else LABELS.get(stable, "...")
+            label = "BOYUTLANDIR" if zooming else LABELS.get(stable, "...")
             cv2.circle(frame, (int(center[0] * w), int(center[1] * h)), 8, (0, 255, 255), -1)
             cv2.putText(frame, label, (15, 75), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (0, 255, 255), 3)
         elif not paused and now - last_seen < (HELD_GRACE_S if pinch is not None and pinch["down"] else LOST_GRACE_S):
             pass  # brief tracking dropout: keep grabs/resizes/cursor as they are
         else:
             if pinch is not None and pinch["down"]:
-                status = "Released (hand lost)"  # reset_hand() lets go of the button
+                status = "Birakildi (el kayboldu)"  # reset_hand() lets go of the button
             elif resize is not None:
-                status = "Resize ended (hand lost)"
+                status = "Boyutlandirma bitti (el kayboldu)"
             reset_hand()
             if paused:
-                status = "PAUSED - press P"
+                status = "DURAKLATILDI - P bas"
 
         # area of the camera image that maps to your screen
         cv2.rectangle(frame, (int(BOX_X[0] * w), int(BOX_Y[0] * h)), (int(BOX_X[1] * w), int(BOX_Y[1] * h)),
                       (120, 120, 120), 1)
+        if stt_msg[0]:
+            status = "STT: " + wheel_ui.ascii_tr(stt_msg[0])
+            stt_msg[0] = ""
         if other_hand is not None:
             wheel.draw(frame, other_hand, w, h)          # ikinci elin carki (Turkce etiketler ASCII)
         cv2.putText(frame, status, (15, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
@@ -1625,6 +1646,7 @@ def main_app(camera):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Control windows with hand gestures.")
     ap.add_argument("--camera", type=int, default=None, help="camera number (default: the one last chosen with C, else 0)")
+    ap.add_argument("--full", action="store_true", help="konusma surekli dinlensin; el isareti sadece ac/kapa")
     ap.add_argument("--selftest", action="store_true", help="check camera and model, control nothing")
     ap.add_argument("--record", action="store_true",
                     help="show each gesture for 3 s; saves gesture_samples.json and reports accuracy")
@@ -1640,6 +1662,7 @@ if __name__ == "__main__":
     ap.add_argument("--record-media", action="store_true",
                     help="media sign still/moving, rock sign, peace swipes; saves media_samples.json")
     args = ap.parse_args()
+    FULL_MODE = bool(args.full)
     if args.camera is None:
         args.camera = saved_camera()
     samples_path = os.path.join(HERE, "gesture_samples.json")
