@@ -1,1 +1,251 @@
-PLACEHOLDER
+"""Linux (X11) mouse control for Virtual Mouse.
+
+Uses the XTEST extension through python-xlib. Only X11 sessions are supported:
+on a pure Wayland session this module reports that control is unavailable and
+asks for an X11 session instead of pretending to work.
+
+Importing this module does not open a display. A display is opened lazily when a
+controller is created, so unit tests can pass a fake display and a fake XTEST
+module.
+"""
+
+import os
+import time
+
+__all__ = [
+    "X11Unavailable",
+    "is_wayland",
+    "is_x11_available",
+    "get_display",
+    "X11Mouse",
+    "move", "move_relative", "position", "click", "double_click",
+    "right_click", "button_down", "button_up", "drag", "scroll",
+    "scroll_horizontal", "screen_size",
+]
+
+
+class X11Unavailable(RuntimeError):
+    """Raised when X11 / XTEST control cannot be used."""
+
+
+def is_wayland():
+    """True when running on a pure Wayland session (no X11 display)."""
+    return bool(os.environ.get("WAYLAND_DISPLAY")) and not os.environ.get("DISPLAY")
+
+
+def is_x11_available():
+    """Best-effort check that an X display can be opened."""
+    if is_wayland():
+        return False
+    try:
+        from Xlib import display as _display
+    except Exception:
+        return False
+    try:
+        d = _display.Display()
+        try:
+            d.close()
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
+
+
+def get_display():
+    """Open and return an X display, or raise X11Unavailable."""
+    if is_wayland():
+        raise X11Unavailable(
+            "Linux mouse control requires X11 (XTEST). "
+            "Wayland is not supported; start an X11 session or run under XWayland."
+        )
+    try:
+        from Xlib import display as _display
+    except ImportError as exc:
+        raise X11Unavailable("python-xlib is not installed.") from exc
+    try:
+        return _display.Display()
+    except Exception as exc:
+        raise X11Unavailable("Cannot open X display: %s" % exc) from exc
+
+
+def _load_xtest():
+    try:
+        from Xlib.ext import xtest as _xtest
+        return _xtest
+    except Exception:
+        return None
+
+
+def _load_X():
+    try:
+        from Xlib import X as _X
+        return _X
+    except Exception:
+        class _X:
+            MotionNotify = 6
+            ButtonPress = 4
+            ButtonRelease = 5
+        return _X
+
+
+class X11Mouse:
+    """Mouse controller backed by the X11 XTEST extension."""
+
+    BUTTON_LEFT = 1
+    BUTTON_MIDDLE = 2
+    BUTTON_RIGHT = 3
+    SCROLL_UP = 4
+    SCROLL_DOWN = 5
+    SCROLL_LEFT = 6
+    SCROLL_RIGHT = 7
+
+    def __init__(self, display=None, xtest=None, X=None):
+        self.display = display if display is not None else get_display()
+        self.xtest = xtest if xtest is not None else _load_xtest()
+        self.X = X if X is not None else _load_X()
+        if self.xtest is None:
+            try:
+                self.display.close()
+            except Exception:
+                pass
+            raise X11Unavailable("XTEST extension is not available.")
+        if self.X is None:
+            try:
+                self.display.close()
+            except Exception:
+                pass
+            raise X11Unavailable("X11 constants are not available.")
+
+    def _sync(self):
+        try:
+            self.display.sync()
+        except Exception:
+            pass
+
+    def screen_size(self):
+        screen = self.display.screen()
+        return int(screen.width_in_pixels), int(screen.height_in_pixels)
+
+    def position(self):
+        root = self.display.screen().root
+        qp = root.query_pointer()
+        return int(qp.root_x), int(qp.root_y)
+
+    def move(self, x, y):
+        self.xtest.fake_input(self.display, self.X.MotionNotify, x=int(x), y=int(y))
+        self._sync()
+
+    def move_relative(self, dx, dy):
+        x, y = self.position()
+        self.move(x + int(dx), y + int(dy))
+
+    def button_down(self, button=BUTTON_LEFT):
+        self.xtest.fake_input(self.display, self.X.ButtonPress, int(button))
+        self._sync()
+
+    def button_up(self, button=BUTTON_LEFT):
+        self.xtest.fake_input(self.display, self.X.ButtonRelease, int(button))
+        self._sync()
+
+    def click(self, button=BUTTON_LEFT):
+        self.button_down(button)
+        self.button_up(button)
+
+    def double_click(self, button=BUTTON_LEFT, delay=0.05):
+        self.click(button)
+        time.sleep(delay)
+        self.click(button)
+
+    def right_click(self):
+        self.click(self.BUTTON_RIGHT)
+
+    def drag(self, x1, y1, x2, y2, button=BUTTON_LEFT):
+        self.move(x1, y1)
+        self.button_down(button)
+        self.move(x2, y2)
+        self.button_up(button)
+
+    def scroll(self, amount):
+        """Scroll vertically. Positive = up, negative = down (number of notches)."""
+        if amount == 0:
+            return
+        button = self.SCROLL_UP if amount > 0 else self.SCROLL_DOWN
+        for _ in range(abs(int(amount))):
+            self.xtest.fake_input(self.display, self.X.ButtonPress, int(button))
+            self._sync()
+            self.xtest.fake_input(self.display, self.X.ButtonRelease, int(button))
+            self._sync()
+
+    def scroll_horizontal(self, amount):
+        if amount == 0:
+            return
+        button = self.SCROLL_RIGHT if amount > 0 else self.SCROLL_LEFT
+        for _ in range(abs(int(amount))):
+            self.xtest.fake_input(self.display, self.X.ButtonPress, int(button))
+            self._sync()
+            self.xtest.fake_input(self.display, self.X.ButtonRelease, int(button))
+            self._sync()
+
+
+# ---- module-level helpers (lazy default controller) -----------------------
+
+_default = {"ctrl": None}
+
+
+def _default_controller():
+    if _default["ctrl"] is None:
+        _default["ctrl"] = X11Mouse()
+    return _default["ctrl"]
+
+
+def set_default_controller(controller):
+    _default["ctrl"] = controller
+
+
+def move(x, y):
+    return _default_controller().move(x, y)
+
+
+def move_relative(dx, dy):
+    return _default_controller().move_relative(dx, dy)
+
+
+def position():
+    return _default_controller().position()
+
+
+def click(button=X11Mouse.BUTTON_LEFT):
+    return _default_controller().click(button)
+
+
+def double_click(button=X11Mouse.BUTTON_LEFT, delay=0.05):
+    return _default_controller().double_click(button, delay)
+
+
+def right_click():
+    return _default_controller().right_click()
+
+
+def button_down(button=X11Mouse.BUTTON_LEFT):
+    return _default_controller().button_down(button)
+
+
+def button_up(button=X11Mouse.BUTTON_LEFT):
+    return _default_controller().button_up(button)
+
+
+def drag(x1, y1, x2, y2, button=X11Mouse.BUTTON_LEFT):
+    return _default_controller().drag(x1, y1, x2, y2, button)
+
+
+def scroll(amount):
+    return _default_controller().scroll(amount)
+
+
+def scroll_horizontal(amount):
+    return _default_controller().scroll_horizontal(amount)
+
+
+def screen_size():
+    return _default_controller().screen_size()
