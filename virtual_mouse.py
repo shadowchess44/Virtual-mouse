@@ -39,6 +39,13 @@ import threading
 import time
 from collections import deque
 
+# Konsolda gereksiz uyarilari sustur (mediapipe / huggingface).
+os.environ.setdefault("GLOG_minloglevel", "2")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+
 import cv2
 import numpy as np
 import mediapipe as mp
@@ -779,7 +786,27 @@ class Detector:
         ts = max(int((time.time() - self.t0) * 1000), self.last_ts + 1)
         self.last_ts = ts
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        res = self.landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+        img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        if not getattr(self, "_warm", False):
+            # ilk cagrida mediapipe'in C++ uyarisi (NORM_RECT) konsola dusmesin
+            self._warm = True
+            try:
+                saved = os.dup(2)
+                sink = os.open(os.devnull, os.O_WRONLY)
+            except Exception:
+                saved = sink = None
+            if sink is not None:
+                try:
+                    os.dup2(sink, 2)
+                    res = self.landmarker.detect_for_video(img, ts)
+                finally:
+                    os.dup2(saved, 2)
+                    os.close(saved)
+                    os.close(sink)
+            else:
+                res = self.landmarker.detect_for_video(img, ts)
+        else:
+            res = self.landmarker.detect_for_video(img, ts)
         return list(zip(res.hand_landmarks, res.hand_world_landmarks))
 
 
@@ -971,6 +998,21 @@ def run(camera, fit_hand=False):
     cv2.resizeWindow(PREVIEW_TITLE, 400, 300)
     cv2.setWindowProperty(PREVIEW_TITLE, cv2.WND_PROP_TOPMOST, 1)
     own_hwnd = None
+    console_hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+
+    def type_stt(text):
+        """Yazdirmadan once hedef pencereyi one getir: odak onizleme ya da konsoldaysa
+        imlecin altindaki pencereye gec, yazi oraya yazilsin."""
+        try:
+            fg = win32gui.GetForegroundWindow()
+            if fg in (own_hwnd, console_hwnd) and cursor is not None:
+                target = window_at(*cursor, own_hwnd)
+                if target:
+                    win32gui.SetForegroundWindow(target)
+                    time.sleep(0.15)
+        except Exception:
+            pass
+        return typewriter.type_text(text)
 
     reader, reader2 = HandReader(), HandReader()
     fx, fy = OneEuro(), OneEuro()
@@ -1087,8 +1129,10 @@ def run(camera, fit_hand=False):
     print(__doc__)
     wheel = wheel_ui.WheelUi()      # ikinci elin carki (basparmak + orta/yuzuk/serce)
     stt_msg = [""]
-    stt_ctrl = stt.STTController(full_mode=FULL_MODE, type_fn=typewriter.type_text,
+    stt_ctrl = stt.STTController(full_mode=FULL_MODE, type_fn=type_stt,
                                  status_fn=lambda m: stt_msg.__setitem__(0, m))
+    if FULL_MODE:
+        stt_ctrl.start_full()
     stt_prev, stt_last = False, -9.0
     if fit_hand:
         start_setup()
