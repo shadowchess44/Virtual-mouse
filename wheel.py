@@ -97,8 +97,12 @@ def _dist(a, b):
 
 
 def _tip(lm, i):
+    """Noktanın (x, y) hali: MediaPipe noktası da, (x, y, z) dizisi de olur."""
     p = lm[i]
-    return (p[0], p[1])
+    try:
+        return (p[0], p[1])
+    except (TypeError, KeyError):        # MediaPipe NormalizedLandmark
+        return (p.x, p.y)
 
 
 def pinching(lm, gap=PINCH_GAP):
