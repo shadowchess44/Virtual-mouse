@@ -100,10 +100,10 @@ THUMB_AWAY = 0.50           # 3D thumb-index gap that counts as the thumb being 
 EXT_STRAIGHT = 1.15         # finger tip-to-wrist / middle-joint-to-wrist: above = straight (yours: ~1.37)
 EXT_FOLDED = 0.88           # ... below = folded (yours: ~0.65); in between = half up (your ring in
                             # "three fingers" measured ~0.99)
-EXT_MARGIN = 0.03           # a finger must pass a limit by this much to change state (no flicker)
-POSE_HOLD_S = 0.10          # a pose must last this long to count
-CLICK_HOLD_S = 0.15         # click poses must last this long
-MAXIMIZE_HOLD_S = 0.30      # pinky-up must last this long to maximize
+EXT_MARGIN = 0.055          # a finger must pass a limit by this much to change state (no flicker)
+POSE_HOLD_S = 0.12          # a pose must last this long to count
+CLICK_HOLD_S = 0.20         # click poses must last this long
+MAXIMIZE_HOLD_S = 0.35      # pinky-up must last this long to maximize
 FIST_HOLD_S = 0.4           # close all fingers this long to minimize
 FIST_THUMB_MAX = 0.85       # thumb tip to pinky knuckle / hand size: your fist 0.61-0.72, thumbs 1.2+
 FIST_INDEX_REACH = 0.55     # index tip to knuckle / hand size: your fist 0.26-0.51, pinch while dragging 0.5+
@@ -144,6 +144,7 @@ MEDIA_HOLD_S = 0.30         # hold the media sign still this long, then let go =
 MEDIA_DEADZONE = 0.06       # hand must move this far (fraction of the camera image) before volume changes ...
 MEDIA_VOL_STEP = 0.035      # ... then one volume step (2%) per this much movement up / down
 MEDIA_TRACK_DIST = 0.15     # move this far left / right with the media sign = previous / next track
+STT_GESTURE_HOLD_S = 0.35   # L isareti bu kadar sure tutulmadan STT acilip kapanmaz
 
 # landmark indices
 WRIST, THUMB_MCP, THUMB_IP, THUMB_TIP, INDEX_MCP, INDEX_TIP, MIDDLE_MCP, PINKY_MCP = 0, 2, 3, 4, 5, 8, 9, 17
@@ -1131,10 +1132,12 @@ def run(camera, fit_hand=False):
     wheel = wheel_ui.WheelUi()      # ikinci elin carki (basparmak + orta/yuzuk/serce)
     stt_msg = [""]
     stt_ctrl = stt.STTController(full_mode=FULL_MODE, type_fn=type_stt,
-                                 status_fn=lambda m: stt_msg.__setitem__(0, m))
+                                 status_fn=lambda m: stt_msg.__setitem__(0, m),
+                                 model_name=os.environ.get("VM_STT_MODEL", "tiny"))
+    stt_ctrl.preload()          # modeli simdiden yukle: ilk cevirme beklemesin
     if FULL_MODE:
         stt_ctrl.start_full()
-    stt_prev, stt_last = False, -9.0
+    stt_prev, stt_last, stt_since = False, -9.0, 0.0
     if fit_hand:
         start_setup()
     while True:
@@ -1226,15 +1229,19 @@ def run(camera, fit_hand=False):
                        and reader.state["ring"] == "F" and reader.state["pinky"] == "F"
                        and feat["thumb_reach"] > THUMB_OUT_ON and feat["thumb_straight"] > 140
                        and feat["gap"] > THUMB_AWAY)
-            if stt_now and not stt_prev and now - stt_last > 1.5:
-                stt_last = now
-                stt_ctrl.toggle()
+            if stt_now:
+                if not stt_prev:
+                    stt_since = now
+                if now - stt_since >= STT_GESTURE_HOLD_S and now - stt_last > 1.5:
+                    stt_last = now
+                    stt_ctrl.toggle()
+                    stt_now = False          # ayni tutusta ikinci kez tetiklenmesin
             stt_prev = stt_now
             old_raw = raw
             if pose != raw:
                 raw, raw_since = pose, now
             held = now - raw_since
-            if held >= POSE_HOLD_S:
+            if held >= POSE_HOLD_S and reader.pose_n >= 2:
                 stable = raw
             # the reader already makes sure a pinch is a pinch: it starts and ends without waiting
             if raw == "pinch" or stable == "pinch":

@@ -45,6 +45,25 @@ def available():
     return recording_available() and transcribe_available()
 
 
+def _trim_silence(audio, frame=400):
+    """Bastaki/sondaki sessizligi at: cevirme cok daha hizli olur."""
+    try:
+        import numpy as np
+        n = len(audio) // frame
+        if n < 3:
+            return audio
+        rms = np.sqrt(np.mean(audio[:n * frame].reshape(n, frame) ** 2, axis=1) + 1e-12)
+        thr = max(float(rms.max()) * 0.05, 0.0015)
+        idx = np.where(rms > thr)[0]
+        if len(idx) == 0:
+            return audio[:0]
+        start = max(0, int(idx[0]) - 6)
+        end = min(n, int(idx[-1]) + 7)
+        return audio[start * frame:end * frame]
+    except Exception:
+        return audio
+
+
 class STTController:
     """Toggle-based speech-to-text controller.
 
@@ -68,6 +87,7 @@ class STTController:
         self._lock = threading.Lock()
         self._model = None
         self._model_lock = threading.Lock()
+        self._preloaded = False
 
     def set_status(self, msg):
         if self.status_fn is not None:
@@ -75,6 +95,32 @@ class STTController:
                 self.status_fn(msg)
             except Exception:
                 pass
+
+    def preload(self):
+        """Modeli arka planda yukle; ilk cevirme model yuklemesini beklemesin."""
+        if self._preloaded or self._model is not None:
+            return
+        self._preloaded = True
+
+        def work():
+            try:
+                if transcribe_available():
+                    self._get_model()
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _get_model(self):
+        with self._model_lock:
+            if self._model is None:
+                from faster_whisper import WhisperModel
+                threads = max(os.cpu_count() or 4, 2)
+                try:
+                    self._model = WhisperModel(self.model_name, device="cpu",
+                                               compute_type="int8", cpu_threads=threads)
+                except TypeError:                # eski surum cpu_threads bilmiyorsa
+                    self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+        return self._model
 
     def start_full(self):
         """Full mode: start listening right away, without a gesture."""
@@ -146,8 +192,12 @@ class STTController:
         try:
             import numpy as np
             audio = np.concatenate(self._audio, axis=0).flatten()
+            audio = _trim_silence(audio)
         except Exception as e:
             self.set_status("ses hatasi: %s" % e)
+            return
+        if len(audio) == 0:
+            self.set_status("konusma duyulmadi")
             return
         self.set_status("yaziya ceviriyorum...")
         try:
@@ -172,10 +222,8 @@ class STTController:
         self.set_status("bitti")
 
     def _transcribe(self, audio):
-        with self._model_lock:
-            if self._model is None:
-                from faster_whisper import WhisperModel
-                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+        model = self._get_model()
+        self._model = model
         opts = dict(
             language=self.language or None,      # sabit dil: yanlis dilde sacmalamasin
             beam_size=1,                         # daha hizli
@@ -187,11 +235,11 @@ class STTController:
             without_timestamps=True,
         )
         try:
-            segments, _info = self._model.transcribe(audio, **opts)
+            segments, _info = model.transcribe(audio, **opts)
         except TypeError:                        # eski faster-whisper bu parametreleri bilmiyorsa
             opts.pop("vad_filter", None)
             opts.pop("without_timestamps", None)
-            segments, _info = self._model.transcribe(audio, **opts)
+            segments, _info = model.transcribe(audio, **opts)
         parts = []
         for seg in segments:
             # guveni dusuk ya da buyuk ihtimalle sessizlik olan parcalari at
