@@ -55,10 +55,7 @@ def is_x11_available():
 def get_display():
     """Open and return an X display, or raise X11Unavailable."""
     if is_wayland():
-        raise X11Unavailable(
-            "Linux mouse control requires X11 (XTEST). "
-            "Wayland is not supported; start an X11 session or run under XWayland."
-        )
+        raise X11Unavailable("Wayland desteklenmiyor, X11 oturumu gerekli")
     try:
         from Xlib import display as _display
     except ImportError as exc:
@@ -89,6 +86,9 @@ def _load_X():
         return _X
 
 
+_MISSING = object()
+
+
 class X11Mouse:
     """Mouse controller backed by the X11 XTEST extension."""
 
@@ -100,10 +100,20 @@ class X11Mouse:
     SCROLL_LEFT = 6
     SCROLL_RIGHT = 7
 
-    def __init__(self, display=None, xtest=None, X=None):
+    def __init__(self, display=None, xtest=_MISSING, X=_MISSING):
         self.display = display if display is not None else get_display()
-        self.xtest = xtest if xtest is not None else _load_xtest()
-        self.X = X if X is not None else _load_X()
+        if xtest is _MISSING:
+            self.xtest = _load_xtest()
+        elif xtest is None:
+            self.xtest = None
+        else:
+            self.xtest = xtest
+        if X is _MISSING:
+            self.X = _load_X()
+        elif X is None:
+            self.X = None
+        else:
+            self.X = X
         if self.xtest is None:
             try:
                 self.display.close()
@@ -315,7 +325,13 @@ def work_area(hwnd=None, point=None):
 
 
 def toggle_maximize(hwnd):
-    pass
+    if _wmctrl_available():
+        try:
+            import subprocess
+            subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-b", "toggle,maximized_vert,maximized_horz"],
+                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
 
 
 def title_of(hwnd):
@@ -368,3 +384,98 @@ XBUTTON1 = 1
 XBUTTON2 = 2
 MOUSEEVENTF_XDOWN = 0
 MOUSEEVENTF_XUP = 0
+
+
+# ---- extra helpers used by virtual_mouse.py / STT -----------------------------
+def type_text(text):
+    """Type a string via XTEST, best-effort for unicode (incl. Turkish)."""
+    if is_wayland():
+        raise X11Unavailable("Wayland desteklenmiyor, X11 oturumu gerekli")
+    d = get_display()
+    xtest = _load_xtest()
+    X = _load_X()
+    if xtest is None or X is None:
+        raise X11Unavailable("XTEST extension is not available.")
+    KP = getattr(X, "KeyPress", 2)
+    KR = getattr(X, "KeyRelease", 3)
+    for ch in str(text):
+        # unicode keysym convention: 0x01000000 | code point for non-ascii
+        ks = ord(ch) if ord(ch) < 0x80 else (0x01000000 | ord(ch))
+        try:
+            kc = d.keysym_to_keycode(ks)
+        except Exception:
+            kc = 0
+        if not kc:
+            # fall back to latin-1 keysym range
+            if 0xA0 <= ord(ch) <= 0xFF:
+                try:
+                    kc = d.keysym_to_keycode(ord(ch))
+                except Exception:
+                    kc = 0
+        if not kc:
+            continue
+        try:
+            xtest.fake_input(d, KP, int(kc))
+            d.sync()
+            xtest.fake_input(d, KR, int(kc))
+            d.sync()
+        except Exception:
+            continue
+
+
+def keybd_event(vk, scan=0, flags=0, extra=0):
+    """Best-effort media-key support on X11 via XF86 keysyms."""
+    ks_map = {
+        0xAE: 0x1008FF11,  # XF86AudioLowerVolume
+        0xAF: 0x1008FF13,  # XF86AudioRaiseVolume
+        0xB0: 0x1008FF17,  # XF86AudioNext
+        0xB1: 0x1008FF16,  # XF86AudioPrev
+        0xB3: 0x1008FF14,  # XF86AudioPlay
+    }
+    ks = ks_map.get(int(vk))
+    if ks is None:
+        return
+    if is_wayland():
+        return
+    try:
+        d = get_display()
+    except Exception:
+        return
+    xtest = _load_xtest()
+    X = _load_X()
+    if xtest is None or X is None:
+        return
+    try:
+        kc = d.keysym_to_keycode(ks)
+    except Exception:
+        kc = 0
+    if not kc:
+        return
+    KP = getattr(X, "KeyPress", 2)
+    KR = getattr(X, "KeyRelease", 3)
+    down = not (int(flags) & KEYEVENTF_KEYUP)
+    try:
+        if down:
+            xtest.fake_input(d, KP, int(kc))
+            d.sync()
+        else:
+            xtest.fake_input(d, KR, int(kc))
+            d.sync()
+    except Exception:
+        pass
+
+
+# wmctrl helpers (optional)
+def _wmctrl_available():
+    import shutil
+    return shutil.which("wmctrl") is not None
+
+
+def toggle_maximize(hwnd=None):
+    if _wmctrl_available():
+        try:
+            import subprocess
+            subprocess.run(["wmctrl", "-r", ":ACTIVE:", "-b", "toggle,maximized_vert,maximized_horz"],
+                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass

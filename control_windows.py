@@ -164,3 +164,30 @@ for _m in (win32api, win32con, win32gui):
     for _n in dir(_m):
         if not _n.startswith("__"):
             globals().setdefault(_n, getattr(_m, _n))
+
+
+def type_text(text):
+    """Type a string using SendInput with unicode (supports all chars incl. Turkish)."""
+    import ctypes
+
+    INPUT_KEYBOARD = 1
+    KEYEVENTF_UNICODE = 0x0004
+    KEYEVENTF_KEYUP = 0x0002
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort),
+                    ("dwFlags", ctypes.c_ulong), ("time", ctypes.c_ulong),
+                    ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_ulong), ("ki", KEYBDINPUT)]
+
+    for ch in str(text):
+        # key down
+        inp = INPUT(type=INPUT_KEYBOARD,
+                    ki=KEYBDINPUT(wVk=0, wScan=ord(ch), dwFlags=KEYEVENTF_UNICODE,
+                                 time=0, dwExtraInfo=None))
+        ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
+        # key up
+        inp.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+        ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
