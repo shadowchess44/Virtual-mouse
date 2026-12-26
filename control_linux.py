@@ -249,3 +249,122 @@ def scroll_horizontal(amount):
 
 def screen_size():
     return _default_controller().screen_size()
+
+
+# ---- helpers shared with virtual_mouse.py ------------------------------------
+def screen_size():
+    d = get_display()
+    s = d.screen()
+    return int(s.width_in_pixels), int(s.height_in_pixels)
+
+
+def cursor_pos():
+    d = get_display()
+    root = d.screen().root
+    qp = root.query_pointer()
+    return int(qp.root_x), int(qp.root_y)
+
+
+def move_to(x, y):
+    X11Mouse(display=get_display()).move(int(x), int(y))
+
+
+def mouse_down():
+    X11Mouse(display=get_display()).button_down()
+
+
+def mouse_up():
+    X11Mouse(display=get_display()).button_up()
+
+
+def click(button="left", double=False):
+    ctrl = X11Mouse(display=get_display())
+    b = X11Mouse.BUTTON_RIGHT if button == "right" else X11Mouse.BUTTON_LEFT
+    if double:
+        ctrl.double_click(b)
+    else:
+        ctrl.click(b)
+
+
+def scroll(amount):
+    # amount is in wheel units (120 = one notch)
+    try:
+        notches = int(amount) // 120
+    except Exception:
+        notches = int(amount)
+    if notches == 0 and amount:
+        notches = 1 if amount > 0 else -1
+    X11Mouse(display=get_display()).scroll(notches)
+
+
+def window_at(x, y, own_hwnd=None):
+    return None
+
+
+def ignored_class(hwnd):
+    return ""
+
+
+def restore_if_maximized(hwnd):
+    pass
+
+
+def work_area(hwnd=None, point=None):
+    w, h = screen_size()
+    return (0, 0, w, h)
+
+
+def toggle_maximize(hwnd):
+    pass
+
+
+def title_of(hwnd):
+    return ""
+
+
+# constants (dummy, Linux path does not use mouse_event)
+MOUSEEVENTF_MOVE = 0
+MOUSEEVENTF_ABSOLUTE = 0
+MOUSEEVENTF_LEFTDOWN = 0
+MOUSEEVENTF_LEFTUP = 0
+MOUSEEVENTF_RIGHTDOWN = 0
+MOUSEEVENTF_RIGHTUP = 0
+MOUSEEVENTF_WHEEL = 0
+SW_SHOWMAXIMIZED = 0
+SW_RESTORE = 0
+SW_MINIMIZE = 0
+SW_MAXIMIZE = 0
+GA_ROOT = 0
+MONITOR_DEFAULTTONEAREST = 0
+SWP_NOZORDER = 0
+SWP_NOACTIVATE = 0
+WM_SETICON = 0
+WM_CLOSE = 0
+MB_OK = 0
+MB_YESNO = 0
+MB_ICONERROR = 0
+MB_ICONINFORMATION = 0
+MB_ICONQUESTION = 0
+MB_SETFOREGROUND = 0
+IDYES = 0
+IMAGE_ICON = 0
+LR_LOADFROMFILE = 0
+ICON_SMALL = 0
+ICON_BIG = 0
+PROCESS_TERMINATE = 0
+SYNCHRONIZE = 0
+PROCESS_QUERY_INFORMATION = 0
+PROCESS_VM_READ = 0
+KEYEVENTF_EXTENDEDKEY = 0
+KEYEVENTF_KEYUP = 0
+VK_LBUTTON = 0
+ERROR_ALREADY_EXISTS = 0
+VK_VOLUME_DOWN = 0xAE
+VK_VOLUME_UP = 0xAF
+VK_MEDIA_NEXT = 0xB0
+VK_MEDIA_PREV = 0xB1
+VK_MEDIA_PLAY_PAUSE = 0xB3
+XBUTTON1 = 1
+XBUTTON2 = 2
+MOUSEEVENTF_XDOWN = 0
+MOUSEEVENTF_XUP = 0
