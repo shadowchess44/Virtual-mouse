@@ -1,0 +1,159 @@
+"""Speech-to-text (STT) helper for Virtual Mouse.
+
+Uses faster-whisper for transcription and sounddevice for microphone capture.
+Both are optional: if they are not installed the STT feature is disabled and the
+rest of the app keeps working.
+
+The module is safe to import anywhere; heavy imports happen lazily.
+"""
+
+import threading
+
+__all__ = [
+    "available", "recording_available", "transcribe_available",
+    "STTController",
+]
+
+
+def recording_available():
+    try:
+        import sounddevice  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def transcribe_available():
+    try:
+        import faster_whisper  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def available():
+    return recording_available() and transcribe_available()
+
+
+class STTController:
+    """Toggle-based speech-to-text controller.
+
+    Normal mode: an L-shaped gesture starts recording, the same gesture again
+    stops recording, transcribes and types the result.
+    Full mode (--full): the app keeps listening; the gesture only flips
+    recording on/off.
+    """
+
+    def __init__(self, model_name="base", full_mode=False, type_fn=None,
+                 status_fn=None):
+        self.model_name = model_name
+        self.full_mode = bool(full_mode)
+        self.type_fn = type_fn
+        self.status_fn = status_fn
+        self.recording = False
+        self._audio = []
+        self._stream = None
+        self._lock = threading.Lock()
+        self._model = None
+        self._model_lock = threading.Lock()
+
+    def set_status(self, msg):
+        if self.status_fn is not None:
+            try:
+                self.status_fn(msg)
+            except Exception:
+                pass
+
+    def toggle(self):
+        with self._lock:
+            if self.recording:
+                self._stop()
+                return "stopped"
+            else:
+                self._start()
+                return "started"
+
+    def _start(self):
+        if not recording_available():
+            self.set_status("no microphone (sounddevice missing)")
+            return
+        self._audio = []
+        try:
+            import sounddevice as sd
+            self._stream = sd.InputStream(samplerate=16000, channels=1, dtype="float32",
+                                         callback=self._callback)
+            self._stream.start()
+            self.recording = True
+            self.set_status("recording...")
+        except Exception as e:
+            self.set_status("mic error: %s" % e)
+            self.recording = False
+
+    def _callback(self, indata, frames, time_info, status):
+        try:
+            self._audio.append(indata.copy())
+        except Exception:
+            pass
+
+    def _stop(self):
+        self.recording = False
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:
+                pass
+            self._stream = None
+        threading.Thread(target=self._transcribe_and_type, daemon=True).start()
+
+    def _transcribe_and_type(self):
+        if not transcribe_available():
+            self.set_status("faster-whisper not installed")
+            return
+        if not self._audio:
+            self.set_status("no audio captured")
+            return
+        try:
+            import numpy as np
+            audio = np.concatenate(self._audio, axis=0).flatten()
+        except Exception as e:
+            self.set_status("audio error: %s" % e)
+            return
+        self.set_status("transcribing...")
+        try:
+            text = self._transcribe(audio)
+        except Exception as e:
+            self.set_status("transcribe error: %s" % e)
+            return
+        text = (text or "").strip()
+        if not text:
+            self.set_status("no speech detected")
+            return
+        self.set_status("typing...")
+        if self.type_fn is not None:
+            try:
+                self.type_fn(text)
+            except Exception as e:
+                self.set_status("type error: %s" % e)
+                return
+        self.set_status("done")
+
+    def _transcribe(self, audio):
+        with self._model_lock:
+            if self._model is None:
+                from faster_whisper import WhisperModel
+                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+        segments, _info = self._model.transcribe(audio, language=None)
+        return " ".join(s.text for s in segments).strip()
+
+    def is_stt_gesture(self, features):
+        try:
+            f = features or {}
+            thumb = f.get("thumb_open", f.get("thumb", False))
+            index = f.get("index_open", f.get("index", False))
+            middle = f.get("middle_open", f.get("middle", True))
+            ring = f.get("ring_open", f.get("ring", True))
+            pinky = f.get("pinky_open", f.get("pinky", True))
+            return bool(thumb) and bool(index) and not middle and not ring and not pinky
+        except Exception:
+            return False
