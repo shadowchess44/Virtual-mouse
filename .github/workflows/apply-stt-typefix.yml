@@ -1,0 +1,35 @@
+name: Apply STT type fix
+
+# Tek seferlik: .github/scripts/apply_stt_typefix.py dosyasini calistirip
+# virtual_mouse.py'yi gunceller ve commit eder.
+
+on:
+  push:
+    paths:
+      - ".github/scripts/apply_stt_typefix.py"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run the one-off patch
+        run: python .github/scripts/apply_stt_typefix.py
+      - name: Commit the change
+        run: |
+          git config user.name "Freebuff bot"
+          git config user.email "bot@freebuff.site"
+          git add virtual_mouse.py
+          if git diff --cached --quiet; then
+            echo "degisiklik yok"
+            exit 0
+          fi
+          git commit -m "STT yazisi hedef pencereye yazilsin, uyarilar susturulsun"
+          git push
