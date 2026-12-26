@@ -75,7 +75,7 @@ class STTController:
 
     def _start(self):
         if not recording_available():
-            self.set_status("no microphone (sounddevice missing)")
+            self.set_status("mikrofon yok (sounddevice kurulu degil)")
             return
         self._audio = []
         try:
@@ -84,9 +84,9 @@ class STTController:
                                          callback=self._callback)
             self._stream.start()
             self.recording = True
-            self.set_status("recording...")
+            self.set_status("dinliyorum...")
         except Exception as e:
-            self.set_status("mic error: %s" % e)
+            self.set_status("mikrofon hatasi: %s" % e)
             self.recording = False
 
     def _callback(self, indata, frames, time_info, status):
@@ -108,35 +108,35 @@ class STTController:
 
     def _transcribe_and_type(self):
         if not transcribe_available():
-            self.set_status("faster-whisper not installed")
+            self.set_status("faster-whisper kurulu degil")
             return
         if not self._audio:
-            self.set_status("no audio captured")
+            self.set_status("ses kaydedilmedi")
             return
         try:
             import numpy as np
             audio = np.concatenate(self._audio, axis=0).flatten()
         except Exception as e:
-            self.set_status("audio error: %s" % e)
+            self.set_status("ses hatasi: %s" % e)
             return
-        self.set_status("transcribing...")
+        self.set_status("yaziya ceviriyorum...")
         try:
             text = self._transcribe(audio)
         except Exception as e:
-            self.set_status("transcribe error: %s" % e)
+            self.set_status("cevirme hatasi: %s" % e)
             return
         text = (text or "").strip()
         if not text:
-            self.set_status("no speech detected")
+            self.set_status("konusma duyulmadi")
             return
-        self.set_status("typing...")
+        self.set_status("yaziyorum...")
         if self.type_fn is not None:
             try:
                 self.type_fn(text)
             except Exception as e:
-                self.set_status("type error: %s" % e)
+                self.set_status("yazma hatasi: %s" % e)
                 return
-        self.set_status("done")
+        self.set_status("bitti")
 
     def _transcribe(self, audio):
         with self._model_lock:
