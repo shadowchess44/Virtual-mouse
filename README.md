@@ -228,11 +228,29 @@ Main settings:
 
 ---
 
+## 🐧 Linux (X11)
+
+Virtual Mouse can run on Linux under an **X11** session. Pure Wayland is not
+supported: mouse control uses X11 XTEST through python-xlib, and the app says so
+instead of pretending to work.
+
+1. Install system packages (Debian/Ubuntu example):
+   `sudo apt install python3 python3-venv python3-pip libx11-6 libxext6 libxtest`
+2. Run the installer:
+   `bash install-linux.sh`  (creates `.venv`, installs Python deps, downloads the model)
+3. Start:
+   `source .venv/bin/activate && python virtual_mouse.py`
+
+`control_linux.py` holds the X11 control layer; its unit tests use a fake X11
+and run anywhere (`python -m unittest tests.test_linux`).
+
 ## 📁 Files
 
 | File | Purpose |
 |---|---|
 | `virtual_mouse.py` | The app |
+| `control_linux.py` | Linux (X11) mouse control layer |
+| `install-linux.sh` | Linux installer (venv, deps, model) |
 | `install.bat` / `uninstall.bat` (run `install.ps1` / `uninstall.ps1`) | Install (Python if needed, libraries, model, shortcuts) / remove the shortcuts |
 | `get.ps1` | The one-line install: downloads or updates the app, then runs `install.bat` |
 | `requirements.txt` | Python libraries, pinned to tested versions |
@@ -247,6 +265,7 @@ Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## 🙏 Built with
 - [MediaPipe](https://github.com/google-ai-edge/mediapipe) hand landmarker by Google (Apache 2.0)
 - [OpenCV](https://opencv.org/) for the camera
-- [pywin32](https://github.com/mhammond/pywin32) for mouse and window control
+- [pywin32](https://github.com/mhammond/pywin32) for mouse and window control (Windows)
+- [python-xlib](https://github.com/python-xlib/python-xlib) for X11 XTEST control (Linux)
 
 Made by **Johan Derick**. Released under the [MIT License](LICENSE): free to use, change and share, as long as the copyright notice is kept.
