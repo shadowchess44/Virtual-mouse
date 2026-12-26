@@ -7,7 +7,17 @@ rest of the app keeps working.
 The module is safe to import anywhere; heavy imports happen lazily.
 """
 
+import os
 import threading
+import warnings
+
+# huggingface_hub uyarilari konsolu doldurmasin
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+warnings.filterwarnings("ignore", message=".*cache-system uses symlinks.*")
+warnings.filterwarnings("ignore", message=".*sending unauthenticated requests.*")
+warnings.filterwarnings("ignore", message=".*You are sending unauthenticated requests.*")
 
 __all__ = [
     "available", "recording_available", "transcribe_available",
@@ -41,7 +51,7 @@ class STTController:
     Normal mode: an L-shaped gesture starts recording, the same gesture again
     stops recording, transcribes and types the result.
     Full mode (--full): the app keeps listening; the gesture only flips
-    recording on/off.
+    recording on/off. After each result it starts listening again.
     """
 
     def __init__(self, model_name="base", full_mode=False, type_fn=None,
@@ -51,6 +61,7 @@ class STTController:
         self.type_fn = type_fn
         self.status_fn = status_fn
         self.recording = False
+        self._auto = False
         self._audio = []
         self._stream = None
         self._lock = threading.Lock()
@@ -64,12 +75,23 @@ class STTController:
             except Exception:
                 pass
 
+    def start_full(self):
+        """Full mode: start listening right away, without a gesture."""
+        if self.full_mode and not self.recording and not self._lock.locked():
+            with self._lock:
+                self._auto = True
+                self._start()
+                return "started"
+        return "idle"
+
     def toggle(self):
         with self._lock:
             if self.recording:
+                self._auto = False
                 self._stop()
                 return "stopped"
             else:
+                self._auto = self.full_mode
                 self._start()
                 return "started"
 
@@ -107,6 +129,13 @@ class STTController:
         threading.Thread(target=self._transcribe_and_type, daemon=True).start()
 
     def _transcribe_and_type(self):
+        try:
+            self._work()
+        finally:
+            if self.full_mode and self._auto and not self.recording:
+                self._start()
+
+    def _work(self):
         if not transcribe_available():
             self.set_status("faster-whisper kurulu degil")
             return
@@ -132,9 +161,12 @@ class STTController:
         self.set_status("yaziyorum...")
         if self.type_fn is not None:
             try:
-                self.type_fn(text)
+                ok = self.type_fn(text)
             except Exception as e:
                 self.set_status("yazma hatasi: %s" % e)
+                return
+            if ok is False:
+                self.set_status("yazma hatasi: metin gonderilemedi")
                 return
         self.set_status("bitti")
 
